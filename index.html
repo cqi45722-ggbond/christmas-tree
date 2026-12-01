@@ -2,10 +2,10 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Merry Christmas · Particles</title>
 <style>
-html,body{margin:0;height:100%;background:rgb(9,2,6);overflow:hidden}
+html,body{margin:0;height:100%;background:rgb(9,2,6);overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 canvas{display:block;width:100vw;height:100vh;touch-action:none;cursor:grab}
 canvas:active{cursor:grabbing}
 #hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;color:rgba(255,200,225,.55);
@@ -14,7 +14,7 @@ canvas:active{cursor:grabbing}
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hint">拖动旋转 · 滚轮/方向键缩放 · R 重播 · F 或双击全屏 · 点击天空放烟花</div>
+<div id="hint">拖动旋转 · 点击放烟花 · 滚轮/双指缩放 · R 重播 · F 或双击全屏</div>
 <script>
 {
 // -------------------- 参数 --------------------
@@ -29,10 +29,17 @@ const TR_H=420, TR_R=172;
 // 新增粒子数量
 const ORB=1100, SNOW=750, EMB=380, BURST=480, BURST_EVERY=5.5, BURST_LIFE=2.4, CLICK_MAX=6;
 let WIDTH=BASE_W, HEIGHT=BASE_H, S=1, CX=BASE_W/2, CY=BASE_H/2, K=1;
+let PR=1, U=1, PS=1, D2=2, PORTRAIT=false;
 
 const rnd=Math.random, uni=(a,b)=>a+(b-a)*rnd(), pick=a=>a[Math.floor(rnd()*a.length)];
 function choices(arr,w){let s=0;for(const x of w)s+=x;let r=rnd()*s;for(let i=0;i<arr.length;i++){r-=w[i];if(r<0)return arr[i];}return arr[arr.length-1];}
-function layout(w,h){WIDTH=w;HEIGHT=h;S=Math.min(w/BASE_W,h/BASE_H);CX=w/2;CY=h*0.5;K=(h*0.60)/TR_H;}
+function layout(w,h){WIDTH=w;HEIGHT=h;const cw=w/PR,ch=h/PR;
+  PORTRAIT=ch>cw*1.15;S=Math.min(cw/BASE_W,ch/BASE_H);CX=w/2;CY=h*(PORTRAIT?0.54:0.5);
+  // 同时按高度和宽度适配，竖屏手机不会把树撑出屏幕
+  const Kc=Math.min((ch*0.60)/TR_H,cw/(2*TR_R*1.55));K=Kc*PR;
+  U=PR*Math.max(0.55,Math.min(1,Kc/1.0857));          // 星星、烟花等屏幕元素的尺寸
+  PS=PR>1?PR*0.7:1;                                    // 粒子像素尺寸（高清屏更细腻）
+  D2=Math.max(2,Math.round(2*PS));}
 
 // -------------------- 造点（树） --------------------
 const P=[];
@@ -203,7 +210,8 @@ function makeSky(w,h){skyStars=[];
     skyStars.push({x:uni(0,w),y:uni(0,h*0.92),r:big?pick([2,3]):pick([1,1,2]),a:big?uni(0.7,1):uni(0.25,0.75),
       w:uni(0.8,3.2),ph:uni(0,Math.PI*2)});}}
 function resize(){
-  const w=Math.max(1,window.innerWidth), h=Math.max(1,window.innerHeight);
+  PR=Math.min(window.devicePixelRatio||1,2);
+  const w=Math.max(1,Math.round(window.innerWidth*PR)), h=Math.max(1,Math.round(window.innerHeight*PR));
   cv.width=w;cv.height=h;layerC.width=w;layerC.height=h;
   smallC.width=Math.max(1,Math.floor(w/6));smallC.height=Math.max(1,Math.floor(h/6));
   layout(w,h);makeSky(w,h);
@@ -227,11 +235,17 @@ addEventListener('keydown',e=>{keys[e.key]=true;
 addEventListener('keyup',e=>{keys[e.key]=false;});
 function toggleFull(){try{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>{});}catch(_){}}
 cv.addEventListener('dblclick',toggleFull);
-cv.addEventListener('pointerdown',e=>{dragging=true;lx=downX=e.clientX;ly=downY=e.clientY;moved=0;cv.setPointerCapture(e.pointerId);});
-cv.addEventListener('pointerup',e=>{dragging=false;
-  if(moved<6)spawnClick(e.clientX,e.clientY);});
-cv.addEventListener('pointercancel',()=>dragging=false);
-cv.addEventListener('pointermove',e=>{if(!dragging)return;const dx=e.clientX-lx,dy=e.clientY-ly;lx=e.clientX;ly=e.clientY;
+const touches=new Map();let pinching=false,pinchD=0;
+cv.addEventListener('pointerdown',e=>{touches.set(e.pointerId,[e.clientX,e.clientY]);if(touches.size===2){pinching=true;const [a,b]=[...touches.values()];pinchD=Math.hypot(a[0]-b[0],a[1]-b[1]);}
+  dragging=touches.size===1;lx=downX=e.clientX;ly=downY=e.clientY;moved=0;cv.setPointerCapture(e.pointerId);});
+const endTouch=e=>{touches.delete(e.pointerId);if(touches.size===0)setTimeout(()=>pinching=false,0);};
+cv.addEventListener('pointerup',e=>{endTouch(e);dragging=false;
+  if(moved<6&&!pinching)spawnClick(e.clientX*PR,e.clientY*PR);});
+cv.addEventListener('pointercancel',e=>{endTouch(e);dragging=false;});
+cv.addEventListener('pointermove',e=>{if(touches.has(e.pointerId))touches.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pinching&&touches.size===2){const [a,b]=[...touches.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);
+    if(pinchD>0)zoom=Math.max(0.6,Math.min(1.9,zoom*d/pinchD));pinchD=d;return;}
+  if(!dragging||pinching)return;const dx=e.clientX-lx,dy=e.clientY-ly;lx=e.clientX;ly=e.clientY;
   moved+=Math.abs(dx)+Math.abs(dy);
   yaw+=dx*0.009;pitch=Math.max(-0.8,Math.min(0.8,pitch+dy*0.008));});
 cv.addEventListener('wheel',e=>{e.preventDefault();zoom=e.deltaY<0?Math.min(1.9,zoom+0.08):Math.max(0.6,zoom-0.08);},{passive:false});
@@ -240,7 +254,7 @@ setTimeout(()=>document.getElementById('hint').style.opacity=0,8000);
 function spawnClick(x,y){
   if(clicks.length>=CLICK_MAX)clicks.shift();
   const n=160,pts=[];const col=rnd()<0.4?pick(GOLD):pick(PINK);
-  for(let i=0;i<n;i++){const a=uni(0,Math.PI*2),v=uni(40,260)*(rnd()<0.6?1:0.55);
+  for(let i=0;i<n;i++){const a=uni(0,Math.PI*2),v=uni(40,260)*U*(rnd()<0.6?1:0.55);
     pts.push([Math.cos(a)*v,Math.sin(a)*v,pick([1,2,2,3])]);}
   clicks.push({x,y,t0:t,pts,col});
 }
@@ -267,7 +281,7 @@ function frame(now){
   // 闪烁星空
   const skyA=Math.min(1,t/0.9);
   for(const s of skyStars){const a=s.a*(0.55+0.45*Math.sin(t*s.w+s.ph))*skyA;
-    ctx.fillStyle=`rgba(255,220,240,${a})`;ctx.fillRect(s.x|0,s.y|0,s.r,s.r);}
+    ctx.fillStyle=`rgba(255,220,240,${a})`;ctx.fillRect(s.x|0,s.y|0,Math.ceil(s.r*PS),Math.ceil(s.r*PS));}
 
   const cy_=Math.cos(yaw),sy_=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
   const cam_d=2.6*TR_H,target_y=TR_H*0.42,kz=K*zoom;
@@ -287,7 +301,7 @@ function frame(now){
     const dep=pr[3],s_=pr[2],br=(0.42+0.85*dep)*k;
     const r=Math.min(255,(c[0]*br)|0),g=Math.min(255,(c[1]*br)|0),b=Math.min(255,(c[2]*br)|0);
     let bi=((1-dep)*(BUCKETS-1))|0;bi=bi<0?0:(bi>=BUCKETS?BUCKETS-1:bi);
-    PX[m]=pr[0]|0;PY[m]=pr[1]|0;DS[m]=Math.max(1,Math.round(sz*(0.6+0.8*dep)*s_));
+    PX[m]=pr[0]|0;PY[m]=pr[1]|0;DS[m]=Math.max(1,Math.round(sz*(0.6+0.8*dep)*s_*PS));
     COL[m]=(0xFF000000|(b<<16)|(g<<8)|r)>>>0;BI[m]=bi;cnt[bi+1]++;m++;
   }
 
@@ -303,7 +317,7 @@ function frame(now){
     const br=(0.42+0.85*dep)*(1+pulse), c=p[4], add_=255*fresh*0.6;
     const r=Math.min(255,((c[0]+add_)*br)|0),g=Math.min(255,((c[1]+add_)*br)|0),b=Math.min(255,((c[2]+add_)*br)|0);
     let bi=((1-dep)*(BUCKETS-1))|0;bi=bi<0?0:(bi>=BUCKETS?BUCKETS-1:bi);
-    PX[m]=pr[0]|0;PY[m]=pr[1]|0;DS[m]=Math.max(1,Math.round(p[3]*(0.6+0.8*dep)*s_));
+    PX[m]=pr[0]|0;PY[m]=pr[1]|0;DS[m]=Math.max(1,Math.round(p[3]*(0.6+0.8*dep)*s_*PS));
     COL[m]=(0xFF000000|(b<<16)|(g<<8)|r)>>>0;BI[m]=bi;cnt[bi+1]++;m++;
   }
 
@@ -368,19 +382,19 @@ function frame(now){
 
   // 2D 流星
   if(t>nextShoot){nextShoot=t+uni(2.2,5);
-    shooters.push({x:uni(0.15,1.05)*WIDTH,y:uni(0,0.35)*HEIGHT,vx:-uni(380,620),vy:uni(140,260),t0:t,life:uni(0.9,1.4)});}
+    shooters.push({x:uni(0.15,1.05)*WIDTH,y:uni(0,0.35)*HEIGHT,vx:-uni(380,620)*U,vy:uni(140,260)*U,t0:t,life:uni(0.9,1.4)});}
   for(let s=shooters.length-1;s>=0;s--){const o=shooters[s],a=t-o.t0;
     if(a>o.life){shooters.splice(s,1);continue;}
     const fade=Math.sin(Math.PI*a/o.life);
     for(let j=0;j<26;j++){const ta=Math.max(0,a-j*0.012),k=(1-j/26)*fade;
-      fillRect((255*k)|0,(200*k)|0,(230*k)|0,o.x+o.vx*ta,o.y+o.vy*ta,j<3?2:1,j<3?2:1);}}
+      fillRect((255*k)|0,(200*k)|0,(230*k)|0,o.x+o.vx*ta,o.y+o.vy*ta,j<3?D2:Math.ceil(PS),j<3?D2:Math.ceil(PS));}}
   // 点击烟花
   for(let c=clicks.length-1;c>=0;c--){const o=clicks[c],a=t-o.t0;
     if(a>2){clicks.splice(c,1);continue;}
     const fade=(1-a/2)**1.5,drag=(1-Math.exp(-a*2.2))/2.2;
     for(const [vx,vy,sz] of o.pts){const k=fade*(0.6+0.4*Math.sin(a*30+vx));
       fillRect(Math.min(255,(o.col[0]*k*1.2)|0),Math.min(255,(o.col[1]*k*1.2)|0),Math.min(255,(o.col[2]*k*1.2)|0),
-        o.x+vx*drag,o.y+vy*drag+55*a*a,sz,sz);}}
+        o.x+vx*drag,o.y+vy*drag+55*U*a*a,Math.ceil(sz*PS),Math.ceil(sz*PS));}}
 
   let tip_sx=CX,tip_sy=CY-(TIP_Y*cp-target_y)*kz;
   if(proj(0,TIP_Y,0)){tip_sx=pr[0];tip_sy=pr[1];}
@@ -392,21 +406,21 @@ function frame(now){
     for(let k=0;k<LAND.length;k++){const a=t-LAND[k];if(a<0||a>0.8)continue;
       starPos(LAND[k]);const lx0=SP[0],lz0=SP[2],fade=(1-a/0.8)**1.5,rr=10+a*(70+HB[k]*0.9);
       for(let i=0;i<72;i++){const an=i/72*Math.PI*2;if(!proj(lx0+Math.cos(an)*rr,-1,lz0+Math.sin(an)*rr))continue;
-        const d=Math.max(1,(2*pr[2])|0);fillRect((255*fade)|0,(175*fade)|0,(215*fade)|0,pr[0],pr[1],d,d);}}
+        const d=Math.max(1,(2*pr[2]*PS)|0);fillRect((255*fade)|0,(175*fade)|0,(215*fade)|0,pr[0],pr[1],d,d);}}
     // 拖尾
     const TRAIL=46;
     for(let j=1;j<=TRAIL;j++){const tt=t-j*0.013;if(tt<T_STAR)break;starPos(tt);
-      if(!proj(SP[0],SP[1],SP[2]))continue;const k=1-j/TRAIL,d=Math.max(1,(3.6*k*pr[2])|0);
+      if(!proj(SP[0],SP[1],SP[2]))continue;const k=1-j/TRAIL,d=Math.max(1,(3.6*k*pr[2]*PS)|0);
       fillRect((255*k)|0,(185*k)|0,(225*k)|0,pr[0],pr[1],d,d);}
     // 星体（自转）
     starPos(t);
     if(proj(SP[0],SP[1],SP[2])){
       starVis=true;starSX=pr[0];starSY=pr[1];
       const appear=Math.min(1,(t-T_STAR)/0.25);
-      starSz=(13+13*spinProg)*appear*Math.min(1.3,pr[2]);
+      starSz=(13+13*spinProg)*U*appear*Math.min(1.3,pr[2]);
       const rot=t*(6+6*spinProg),cr=Math.cos(rot),sr=Math.sin(rot);
       for(const [hx,hy] of STAR){const rx=hx*cr-hy*sr,ry=hx*sr+hy*cr;
-        fillRect(255,240,250,starSX+rx*starSz,starSY-ry*starSz,2,2);}
+        fillRect(255,240,250,starSX+rx*starSz,starSY-ry*starSz,D2,D2);}
     }
   }
   if(T_IMPACT<t&&t<T_IMPACT+1.25){
@@ -416,9 +430,9 @@ function frame(now){
   }
   let tw;
   if(t>=T_IMPACT){const prog=Math.min(1,(t-T_IMPACT)/0.45),e=1-(1-prog)**3;
-    tw=40*(0.65+0.35*e)*(1+0.05*Math.sin(t*1.8));
-    for(const [hx,hy] of STAR)fillRect(255,255,255,tip_sx+hx*tw,tip_sy-hy*tw,2,2);}
-  else tw=26;
+    tw=40*U*(0.65+0.35*e)*(1+0.05*Math.sin(t*1.8));
+    for(const [hx,hy] of STAR)fillRect(255,255,255,tip_sx+hx*tw,tip_sy-hy*tw,D2,D2);}
+  else tw=26*U;
 
   lctx.putImageData(img,0,0);
   ctx.globalCompositeOperation='lighter';
@@ -438,10 +452,12 @@ function frame(now){
   else if(t>=T_IMPACT){const gw=Math.max(10,(tw*4.4)|0);ctx.drawImage(glow,tip_sx-gw/2,tip_sy-gw/2,gw,gw);}
   ctx.globalCompositeOperation='source-over';
 
-  if(t>T_IMPACT){const size=Math.max(28,(64*Math.max(S,0.8))|0);
-    ctx.font=`${size}px "Times New Roman", Times, Georgia, serif`;ctx.textAlign='center';ctx.textBaseline='middle';
+  if(t>T_IMPACT){let size=Math.max(28,(64*Math.max(S,0.8))|0)*PR;
+    ctx.font=`${size}px "Times New Roman", Times, Georgia, serif`;
+    const tw_=ctx.measureText('Merry Christmas!').width;
+    if(tw_>WIDTH*0.88){size=Math.floor(size*WIDTH*0.88/tw_);ctx.font=`${size}px "Times New Roman", Times, Georgia, serif`;}ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.globalAlpha=Math.min(1,(t-T_IMPACT+0.3)/0.9);ctx.fillStyle='rgb(255,240,255)';
-    ctx.fillText('Merry Christmas!',WIDTH/2,HEIGHT/2);ctx.globalAlpha=1;}
+    ctx.fillText('Merry Christmas!',WIDTH/2,PORTRAIT?HEIGHT*0.13:HEIGHT/2);ctx.globalAlpha=1;}
 
   requestAnimationFrame(frame);
 }
